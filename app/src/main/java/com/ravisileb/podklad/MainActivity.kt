@@ -76,6 +76,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
+private const val PREFS_NAME = "podklad_prefs"
+private const val PREF_SELECTED_CSV = "selected_csv"
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,21 +122,30 @@ private fun PodkladTheme(content: @Composable () -> Unit) {
 fun PodkladScreen() {
     val context = LocalContext.current
     val userCsvDir = remember(context) { CsvStorage.directory(context) }
+    // Plain SharedPreferences, since rememberSaveable's Bundle doesn't survive a real process
+    // restart (force-stop, "swipe away" on some OEMs) - without this the app always fell back to
+    // csvFiles.first() (alphabetically first) instead of what the user last imported/selected.
+    val prefs = remember(context) { context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE) }
     val csvFiles = remember { mutableStateListOf<String>() }
-    val selectedCsv = rememberSaveable { mutableStateOf("") }
+    val selectedCsv = rememberSaveable { mutableStateOf(prefs.getString(PREF_SELECTED_CSV, "").orEmpty()) }
     val answerValues = remember { mutableStateMapOf<String, String>() }
     val multiSelectionValues = remember { mutableStateMapOf<String, MutableSet<String>>() }
     val noteValues = remember { mutableStateMapOf<String, String>() }
     var form by remember { mutableStateOf(FormDefinition("Podklad", emptyList())) }
 
+    fun selectCsv(fileName: String) {
+        selectedCsv.value = fileName
+        prefs.edit().putString(PREF_SELECTED_CSV, fileName).apply()
+    }
+
     fun refreshFiles() {
         csvFiles.clear()
         csvFiles.addAll(CsvStorage.listCsvFiles(context))
         if (csvFiles.isNotEmpty() && selectedCsv.value.isBlank()) {
-            selectedCsv.value = csvFiles.first()
+            selectCsv(csvFiles.first())
         }
         if (selectedCsv.value.isNotBlank() && selectedCsv.value !in csvFiles) {
-            selectedCsv.value = csvFiles.firstOrNull() ?: ""
+            selectCsv(csvFiles.firstOrNull() ?: "")
         }
         if (selectedCsv.value.isBlank()) {
             form = FormDefinition("Podklad", emptyList())
@@ -162,7 +174,7 @@ fun PodkladScreen() {
 
         refreshFiles()
         if (fileName in csvFiles) {
-            selectedCsv.value = fileName
+            selectCsv(fileName)
             loadForm(fileName)
         }
     }
@@ -203,10 +215,10 @@ fun PodkladScreen() {
             CsvStorage.deleteCsv(context, selectedCsv.value)
             refreshFiles()
             if (csvFiles.isNotEmpty()) {
-                selectedCsv.value = csvFiles.first()
+                selectCsv(csvFiles.first())
                 loadForm(selectedCsv.value)
             } else {
-                selectedCsv.value = ""
+                selectCsv("")
                 form = FormDefinition("Podklad", emptyList())
             }
         }
@@ -288,7 +300,7 @@ fun PodkladScreen() {
                             val label = CsvStorage.displayName(fileName)
                             Button(
                                 onClick = {
-                                    selectedCsv.value = fileName
+                                    selectCsv(fileName)
                                     loadForm(fileName)
                                 },
                                 colors = if (isSelected) {
@@ -591,12 +603,17 @@ private fun MultiSelectField(
                 enabled = enabled,
                 onClick = {
                     if (enabled) {
-                        if (selectedValues.contains(choice.code)) {
-                            selectedValues.remove(choice.code)
+                        // Mutating selectedValues in place is invisible to Compose - it's a plain
+                        // MutableSet held as a SnapshotStateMap value, not itself observable.
+                        // Reassigning a new Set back into the map is what triggers recomposition.
+                        val updated = selectedValues.toMutableSet()
+                        if (updated.contains(choice.code)) {
+                            updated.remove(choice.code)
                         } else {
-                            selectedValues.add(choice.code)
+                            updated.add(choice.code)
                         }
-                        answerValues[question.id] = selectedValues.joinToString(", ")
+                        multiSelectionValues[question.id] = updated
+                        answerValues[question.id] = updated.joinToString(", ")
                     }
                 },
                 label = { Text(choice.label) },
