@@ -101,11 +101,11 @@ object CsvStorage {
         throw IllegalArgumentException("CSV file not found: $fileName")
     }
 
-    fun writeCsv(context: Context, fileName: String, content: String) {
+    fun writeCsv(context: Context, fileName: String, content: String): Boolean {
         val target = File(appDirectory(context), fileName)
         target.parentFile?.mkdirs()
         val normalized = normalizeCsvText(content)
-        runCatching { target.writeText(normalized, Charsets.UTF_8) }
+        return runCatching { target.writeText(normalized, Charsets.UTF_8) }.isSuccess
     }
 
     fun deleteCsv(context: Context, fileName: String): Boolean {

@@ -167,15 +167,27 @@ fun PodkladScreen() {
 
         val pickedName = queryDisplayName(context, uri) ?: "custom.csv"
         val fileName = if (pickedName.lowercase().endsWith(".csv")) pickedName else "$pickedName.csv"
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            val decoded = CsvStorage.decodeCsvText(input.readBytes())
-            CsvStorage.writeCsv(context, fileName, decoded)
-        }
+        // writeCsv()'s success/failure used to be discarded, and the caller only re-selected the
+        // file if it happened to show up in a fresh listCsvFiles() call - any silent failure here
+        // (unreadable stream, write error) left the form showing whatever was selected before,
+        // which looked like "importing does nothing" / "always the same form".
+        val imported = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val decoded = CsvStorage.decodeCsvText(input.readBytes())
+                CsvStorage.writeCsv(context, fileName, decoded)
+            }
+        }.getOrNull() == true
 
-        refreshFiles()
-        if (fileName in csvFiles) {
+        if (imported) {
+            refreshFiles()
             selectCsv(fileName)
             loadForm(fileName)
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                "Import se nezdařil: soubor $fileName se nepodařilo načíst nebo uložit",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
         }
     }
 
