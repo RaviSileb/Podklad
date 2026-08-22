@@ -141,6 +141,29 @@ class FormParserTest {
     }
 
     @Test
+    fun jsonExporter_includesNonBlankNotes_regardlessOfAnswerState() {
+        val form = FormDefinition(
+            title = "Podklad",
+            questions = listOf(
+                Question("site", "text", "Název lokality", "Lokalita"),
+                Question("access", "select_one", "Přístup", "Lokalita"),
+            ),
+        )
+
+        val payload = JsonExporter.exportFormAnswers(
+            form = form,
+            selectedCsv = "audit_v1_0.csv",
+            answerValues = emptyMap(),
+            multiSelectionValues = emptyMap(),
+            noteValues = mapOf("site" to "Bez přístupu, zamčeno", "access" to "   "),
+        )
+
+        assertTrue(payload.contains("\"notes\""))
+        assertTrue(payload.contains("\"site\": \"Bez přístupu, zamčeno\""))
+        assertTrue(!payload.contains("\"access\": \"   \""))
+    }
+
+    @Test
     fun docxExporter_createsWordPackageWithJsonText() {
         val json = """{"selected_csv":"audit_v1_0.csv","title":"Podklad"}"""
         val docx = DocxExporter.createJsonDocument(json)

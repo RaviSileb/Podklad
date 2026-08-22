@@ -71,7 +71,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
-import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -124,6 +123,7 @@ fun PodkladScreen() {
     val selectedCsv = rememberSaveable { mutableStateOf("") }
     val answerValues = remember { mutableStateMapOf<String, String>() }
     val multiSelectionValues = remember { mutableStateMapOf<String, MutableSet<String>>() }
+    val noteValues = remember { mutableStateMapOf<String, String>() }
     var form by remember { mutableStateOf(FormDefinition("Podklad", emptyList())) }
 
     fun refreshFiles() {
@@ -145,6 +145,7 @@ fun PodkladScreen() {
         form = FormParser.parse(content)
         answerValues.clear()
         multiSelectionValues.clear()
+        noteValues.clear()
     }
 
     val pickerLauncher = rememberLauncherForActivityResult(
@@ -152,9 +153,8 @@ fun PodkladScreen() {
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
 
-        val fileName = queryDisplayName(context, uri) ?: "custom.csv"
-        val targetDir = CsvStorage.directory(context)
-        val file = File(targetDir, fileName)
+        val pickedName = queryDisplayName(context, uri) ?: "custom.csv"
+        val fileName = if (pickedName.lowercase().endsWith(".csv")) pickedName else "$pickedName.csv"
         context.contentResolver.openInputStream(uri)?.use { input ->
             val decoded = CsvStorage.decodeCsvText(input.readBytes())
             CsvStorage.writeCsv(context, fileName, decoded)
@@ -337,6 +337,7 @@ fun PodkladScreen() {
                         question = question,
                         answerValues = answerValues,
                         multiSelectionValues = multiSelectionValues,
+                        noteValues = noteValues,
                     )
                 }
             }
@@ -350,6 +351,7 @@ fun PodkladScreen() {
                         selectedCsv = selectedCsv.value,
                         answerValues = answerValues,
                         multiSelectionValues = multiSelectionValues,
+                        noteValues = noteValues,
                     )
                     val timestamp = java.time.OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
                     exportDocumentLauncher.launch("podklad-export-$timestamp.docx")
@@ -370,6 +372,7 @@ private fun FormQuestionCard(
     question: Question,
     answerValues: MutableMap<String, String>,
     multiSelectionValues: MutableMap<String, MutableSet<String>>,
+    noteValues: MutableMap<String, String>,
 ) {
     val enabled = isQuestionEnabled(question, answerValues, multiSelectionValues)
 
@@ -445,6 +448,33 @@ private fun FormQuestionCard(
                     )
                 }
             }
+
+            NoteField(question, noteValues)
+        }
+    }
+}
+
+// Poznámku lze přidat u libovolné otázky bez ohledu na stav odpovědi (FR-FIL-02).
+@Composable
+private fun NoteField(
+    question: Question,
+    noteValues: MutableMap<String, String>,
+) {
+    var expanded by rememberSaveable(question.id) { mutableStateOf(false) }
+    val note = noteValues[question.id].orEmpty()
+
+    if (expanded || note.isNotBlank()) {
+        OutlinedTextField(
+            value = note,
+            onValueChange = { value -> noteValues[question.id] = value },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Poznámka") },
+            minLines = 2,
+            maxLines = 4,
+        )
+    } else {
+        TextButton(onClick = { expanded = true }) {
+            Text("+ Poznámka")
         }
     }
 }

@@ -1,5 +1,5 @@
 id,type,label,chapter,required,depends_on,depends_value,choices,enabled
 site,text,Název lokality,Lokalita,1,,,,1
-access,select_one,Přístup,Lokalita,1,,,,1
-services,select_multi,Služby,Zařízení,1,,,,1
+access,select_one,Přístup,Lokalita,1,,,KARTA=Karta|KLIC=Klíč|KOD=Kód|RECEPCE=Recepce,1
+services,select_multi,Služby,Zařízení,1,,,DNS=DNS|DHCP=DHCP|NTP=NTP|RADIUS=RADIUS|SYSLOG=Syslog,1
 visit_date,date,Datum návštěvy,Zařízení,1,,,,1

@@ -73,28 +73,17 @@ object CsvStorage {
         }
     }
 
+    // ensureBundledCsvFiles() already copies bundled samples into appDirectory() on every
+    // launch, so this reflects the internal directory only. A prior asset-name fallback here
+    // used to resurrect files the user had just deleted whenever the directory hit zero.
     fun listCsvFiles(context: Context): List<String> {
-        val files = runCatching { appDirectory(context).listFiles() }
+        return runCatching { appDirectory(context).listFiles() }
             .getOrNull()
             ?.filter { it.isFile && it.name.lowercase().endsWith(".csv") }
             ?.map { it.name }
             ?.distinct()
             ?.sorted()
             .orEmpty()
-
-        if (files.isNotEmpty()) {
-            return files
-        }
-
-        return bundledAssetDirectories
-            .flatMap { directoryName ->
-                runCatching { context.assets.list(directoryName) }
-                    .getOrNull()
-                    ?.filter { it.lowercase().endsWith(".csv") }
-                    .orEmpty()
-            }
-            .distinct()
-            .sorted()
     }
 
     fun readCsv(context: Context, fileName: String): String {

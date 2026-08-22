@@ -42,6 +42,7 @@ object JsonExporter {
         selectedCsv: String,
         answerValues: Map<String, String>,
         multiSelectionValues: Map<String, Set<String>>,
+        noteValues: Map<String, String> = emptyMap(),
     ): String {
         val answersJson = form.questions.associate { question ->
             val rawValue = answerValues[question.id]
@@ -78,7 +79,15 @@ object JsonExporter {
                 else -> builder.append("\n    \"${escape(entry.key)}\": \"${escape(value.toString())}\"")
             }
         }
-        builder.append("\n  }\n")
+        builder.append("\n  },\n")
+        builder.append("  \"notes\": {")
+        val notesToExport = noteValues.filterValues { it.isNotBlank() }
+        notesToExport.entries.forEachIndexed { index, entry ->
+            if (index > 0) builder.append(",")
+            builder.append("\n    \"${escape(entry.key)}\": \"${escape(entry.value)}\"")
+        }
+        if (notesToExport.isNotEmpty()) builder.append("\n  ")
+        builder.append("}\n")
         builder.append("}\n")
         return builder.toString()
     }
