@@ -1,0 +1,5 @@
+id,type,label,chapter,required,depends_on,depends_value,choices,enabled
+asset_id,text,ID majetku,Identifikace,1,,,,1
+risk,select_one,Riziko,Posouzení,1,,,,1
+alerts,select_multi,Upozornění,Posouzení,1,,,BEZ=Bezpečnost|CIS=Čistota|TECH=Technika,1
+review_date,date,Datum kontroly,Posouzení,1,,,,1

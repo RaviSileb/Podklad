@@ -1,65 +1,93 @@
 package com.ravisileb.podklad
 
-import android.content.Context
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Dataset
+import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.window.DialogProperties
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             PodkladTheme {
-                PodkladApp()
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    PodkladScreen()
+                }
             }
         }
     }
@@ -69,198 +97,352 @@ class MainActivity : ComponentActivity() {
 private fun PodkladTheme(content: @Composable () -> Unit) {
     val darkColors = darkColorScheme(
         primary = Color(0xFF7DD3FC),
-        secondary = Color(0xFF2DD4BF),
-        tertiary = Color(0xFF93C5FD),
-        background = Color(0xFF07111F),
+        secondary = Color(0xFF38BDF8),
+        background = Color(0xFF020817),
         surface = Color(0xFF0F172A),
-        onPrimary = Color(0xFF022C22),
+        surfaceVariant = Color(0xFF111827),
+        onPrimary = Color(0xFF082F49),
         onBackground = Color(0xFFE2E8F0),
-        onSurface = Color(0xFFE2E8F0)
+        onSurface = Color(0xFFE2E8F0),
+        outline = Color(0xFF334155),
+        outlineVariant = Color(0xFF1E293B),
+        error = Color(0xFFF87171),
     )
-    MaterialTheme(colorScheme = darkColors, content = content)
+
+    MaterialTheme(
+        colorScheme = darkColors,
+        content = content,
+    )
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PodkladApp() {
+fun PodkladScreen() {
     val context = LocalContext.current
-    val csvFiles = listOf(
-        "forms/audit_v1_0.csv",
-        "forms/audit_v1_1.csv",
-        "forms/audit_v1_2.csv"
-    )
+    val userCsvDir = remember(context) { CsvStorage.directory(context) }
+    val csvFiles = remember { mutableStateListOf<String>() }
+    val selectedCsv = rememberSaveable { mutableStateOf("") }
+    val answerValues = remember { mutableStateMapOf<String, String>() }
+    val multiSelectionValues = remember { mutableStateMapOf<String, MutableSet<String>>() }
+    var form by remember { mutableStateOf(FormDefinition("Podklad", emptyList())) }
 
-    var selectedIndex by rememberSaveable { mutableIntStateOf(2) }
-    val csvText = remember(selectedIndex) {
-        context.assets.open(csvFiles[selectedIndex]).bufferedReader().use { it.readText() }
-    }
-    val form = remember(csvText) { FormParser.parse(csvText) }
-    var jsonPreview by remember { mutableStateOf(false) }
-
-    Scaffold(
-        topBar = {
-            PodkladTopBar()
+    fun refreshFiles() {
+        csvFiles.clear()
+        csvFiles.addAll(CsvStorage.listCsvFiles(context))
+        if (csvFiles.isNotEmpty() && selectedCsv.value.isBlank()) {
+            selectedCsv.value = csvFiles.first()
         }
-    ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.background,
-                            Color(0xFF0B1220),
-                            Color(0xFF101827)
-                        )
-                    )
-                )
-                .padding(paddingValues),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-                    ),
-                    shape = RoundedCornerShape(24.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(22.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Podklad",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "CSV form app for site audit and JSON export",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = selectedIndex == 0,
-                                onClick = { selectedIndex = 0; jsonPreview = false },
-                                label = { Text("v1.0") }
-                            )
-                            FilterChip(
-                                selected = selectedIndex == 1,
-                                onClick = { selectedIndex = 1; jsonPreview = false },
-                                label = { Text("v1.1") }
-                            )
-                            FilterChip(
-                                selected = selectedIndex == 2,
-                                onClick = { selectedIndex = 2; jsonPreview = false },
-                                label = { Text("v1.2") }
-                            )
-                        }
-                    }
-                }
-            }
+        if (selectedCsv.value.isNotBlank() && selectedCsv.value !in csvFiles) {
+            selectedCsv.value = csvFiles.firstOrNull() ?: ""
+        }
+        if (selectedCsv.value.isBlank()) {
+            form = FormDefinition("Podklad", emptyList())
+        }
+    }
 
-            item {
+    fun loadForm(fileName: String) {
+        val content = CsvStorage.readCsv(context, fileName)
+        form = FormParser.parse(content)
+        answerValues.clear()
+        multiSelectionValues.clear()
+    }
+
+    val pickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+
+        val fileName = queryDisplayName(context, uri) ?: "custom.csv"
+        val targetDir = CsvStorage.directory(context)
+        val file = File(targetDir, fileName)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val decoded = CsvStorage.decodeCsvText(input.readBytes())
+            CsvStorage.writeCsv(context, fileName, decoded)
+        }
+
+        refreshFiles()
+        if (fileName in csvFiles) {
+            selectedCsv.value = fileName
+            loadForm(fileName)
+        }
+    }
+
+    var pendingExportJson by remember { mutableStateOf("") }
+    val exportDocumentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ) { uri: Uri? ->
+        if (uri == null) {
+            pendingExportJson = ""
+            return@rememberLauncherForActivityResult
+        }
+
+        val bytes = DocxExporter.createJsonDocument(pendingExportJson)
+        val saved = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { output -> output.write(bytes) }
+        }.isSuccess && pendingExportJson.isNotBlank()
+
+        if (saved) {
+            android.widget.Toast.makeText(
+                context,
+                "Export uložen do zvoleného úložiště",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                "Export se nepodařilo uložit",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+
+        pendingExportJson = ""
+    }
+
+    val deleteSelectedCsv: () -> Unit = {
+        if (selectedCsv.value.isNotBlank()) {
+            CsvStorage.deleteCsv(context, selectedCsv.value)
+            refreshFiles()
+            if (csvFiles.isNotEmpty()) {
+                selectedCsv.value = csvFiles.first()
+                loadForm(selectedCsv.value)
+            } else {
+                selectedCsv.value = ""
+                form = FormDefinition("Podklad", emptyList())
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { CsvStorage.ensureBundledCsvFiles(context) }
+        runCatching { refreshFiles() }
+        if (selectedCsv.value.isNotBlank()) {
+            runCatching { loadForm(selectedCsv.value) }
+        }
+    }
+
+    LaunchedEffect(selectedCsv.value) {
+        if (selectedCsv.value.isNotBlank()) {
+            runCatching { loadForm(selectedCsv.value) }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            ),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "CSV input",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "Chapter overview",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "${form.questions.size} questions",
-                        color = MaterialTheme.colorScheme.tertiary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-
-            items(form.chapters) { chapter ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
-                    ),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Button(
+                        onClick = {
+                            pickerLauncher.launch("*/*")
+                        },
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = chapter.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${chapter.questions.size} items",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text("Import")
+                    }
 
-                        chapter.questions.forEach { question ->
-                            QuestionCard(question = question)
+                    if (selectedCsv.value.isNotBlank()) {
+                        Button(
+                            onClick = deleteSelectedCsv,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Smazat")
+                        }
+                    }
+                }
+
+                if (csvFiles.isEmpty()) {
+                    Text(
+                        text = "Žádné vstupní soubory nejsou k dispozici.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        csvFiles.forEach { fileName ->
+                            val isSelected = selectedCsv.value == fileName
+                            val label = CsvStorage.displayName(fileName)
+                            Button(
+                                onClick = {
+                                    selectedCsv.value = fileName
+                                    loadForm(fileName)
+                                },
+                                colors = if (isSelected) {
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                } else {
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                            ) {
+                                Text(label)
+                            }
                         }
                     }
                 }
             }
+        }
 
-            item {
-                Button(
-                    onClick = { jsonPreview = !jsonPreview },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (jsonPreview) "Hide JSON export" else "Show JSON export")
+        Text(
+            text = form.title,
+            style = MaterialTheme.typography.headlineSmall,
+        )
+
+        if (form.questions.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Text(
+                    text = "Žádný formulář nebyl načten.",
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        } else {
+            form.questions.groupBy { it.chapter.ifBlank { "General" } }.forEach { (chapter, questions) ->
+                Text(
+                    text = chapter,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                questions.forEach { question ->
+                    FormQuestionCard(
+                        question = question,
+                        answerValues = answerValues,
+                        multiSelectionValues = multiSelectionValues,
+                    )
+                }
+            }
+        }
+
+        if (form.questions.isNotEmpty()) {
+            Button(
+                onClick = {
+                    pendingExportJson = JsonExporter.exportFormAnswers(
+                        form = form,
+                        selectedCsv = selectedCsv.value,
+                        answerValues = answerValues,
+                        multiSelectionValues = multiSelectionValues,
+                    )
+                    val timestamp = java.time.OffsetDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+                    exportDocumentLauncher.launch("podklad-export-$timestamp.docx")
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Export do DOCX")
+            }
+
+            Spacer(modifier = Modifier.height(96.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FormQuestionCard(
+    question: Question,
+    answerValues: MutableMap<String, String>,
+    multiSelectionValues: MutableMap<String, MutableSet<String>>,
+) {
+    val enabled = isQuestionEnabled(question, answerValues, multiSelectionValues)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
+        ),
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (enabled) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = question.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                if (question.required) {
+                    Text(
+                        text = "*",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
                 }
             }
 
-            if (jsonPreview) {
-                item {
-                    Card(
+            when (question.type.lowercase()) {
+                "number", "numeric", "int", "integer" -> {
+                    OutlinedTextField(
+                        value = answerValues[question.id].orEmpty(),
+                        onValueChange = { value: String -> answerValues[question.id] = value },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
-                        ),
-                        shape = RoundedCornerShape(20.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "JSON preview",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = JsonExporter.export(form),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 10.sp,
-                                textAlign = TextAlign.Start
-                            )
-                        }
-                    }
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        enabled = enabled,
+                    )
+                }
+
+                "date", "datetime" -> {
+                    DateField(question, answerValues, enabled)
+                }
+
+                "select_one" -> {
+                    SelectOneField(question, answerValues, enabled)
+                }
+
+                "select_multi" -> {
+                    MultiSelectField(question, answerValues, multiSelectionValues, enabled)
+                }
+
+                "boolean", "checkbox" -> {
+                    androidx.compose.material3.Switch(
+                        checked = answerValues[question.id]?.equals("true", ignoreCase = true) == true,
+                        onCheckedChange = { answerValues[question.id] = it.toString() },
+                        enabled = enabled,
+                    )
+                }
+
+                else -> {
+                    OutlinedTextField(
+                        value = answerValues[question.id].orEmpty(),
+                        onValueChange = { value: String -> answerValues[question.id] = value },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = enabled,
+                    )
                 }
             }
         }
@@ -269,118 +451,181 @@ fun PodkladApp() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PodkladTopBar() {
-    TopAppBar(
-        title = {
-            Text(text = "Podklad")
-        },
-        actions = {
-            Icon(
-                imageVector = Icons.Default.Dataset,
-                contentDescription = null
-            )
-        }
-    )
-}
+private fun DateField(
+    question: Question,
+    answerValues: MutableMap<String, String>,
+    enabled: Boolean,
+) {
+    var dateDialogVisible by rememberSaveable(question.id) { mutableStateOf(false) }
+    val selectedValue = answerValues[question.id].orEmpty()
 
-@Composable
-private fun QuestionCard(question: FormQuestion) {
-    Card(
+    OutlinedTextField(
+        value = selectedValue,
+        onValueChange = { },
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-        ),
-        shape = RoundedCornerShape(16.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        enabled = enabled,
+        readOnly = true,
+        trailingIcon = {
+            IconButton(onClick = { if (enabled) dateDialogVisible = true }) {
+                Icon(Icons.Default.DateRange, contentDescription = "Vybrat datum")
+            }
+        },
+    )
+
+    if (dateDialogVisible) {
+        val initialDate = selectedValue
+            .takeIf { it.isNotBlank() }
+            ?.let { LocalDate.parse(it, DateTimeFormatter.ISO_LOCAL_DATE) }
+            ?: LocalDate.now()
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = initialDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+        )
+
+        DatePickerDialog(
+            onDismissRequest = { dateDialogVisible = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val chosen = state.selectedDateMillis?.let {
+                            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
+                        }
+                        if (chosen != null) {
+                            answerValues[question.id] = chosen.format(DateTimeFormatter.ISO_LOCAL_DATE)
+                        }
+                        dateDialogVisible = false
+                    },
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { dateDialogVisible = false }) {
+                    Text("Zrušit")
+                }
+            },
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = question.label,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (question.required) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            if (!question.hint.isNullOrBlank()) {
-                Text(
-                    text = question.hint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            when (question.type) {
-                "text", "textarea", "date" -> {
-                    OutlinedTextField(
-                        value = question.value.orEmpty(),
-                        onValueChange = {},
-                        label = { Text(question.type.uppercase()) },
-                        singleLine = question.type != "textarea",
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                "number", "decimal" -> {
-                    OutlinedTextField(
-                        value = question.value.orEmpty(),
-                        onValueChange = {},
-                        label = { Text(question.unit ?: "value") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                "select_one" -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        question.options.ifEmpty { listOf(FormOption("YES", "Ano"), FormOption("NO", "Ne")) }
-                            .forEach { option ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = option.label,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                    }
-                }
-                "select_multi" -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        question.options.ifEmpty { listOf(FormOption("DNS", "DNS"), FormOption("DHCP", "DHCP")) }
-                            .forEach { option ->
-                                Surface(
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = option.label,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                }
-                            }
-                    }
-                }
-            }
+            DatePicker(state = state)
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SelectOneField(
+    question: Question,
+    answerValues: MutableMap<String, String>,
+    enabled: Boolean,
+) {
+    val selectedValue = answerValues[question.id].orEmpty()
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        question.choices.forEach { choice ->
+            val isSelected = selectedValue == choice.code
+            FilterChip(
+                selected = isSelected,
+                enabled = enabled,
+                onClick = { if (enabled) answerValues[question.id] = choice.code },
+                label = { Text(choice.label) },
+                leadingIcon = if (isSelected) {
+                    {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun MultiSelectField(
+    question: Question,
+    answerValues: MutableMap<String, String>,
+    multiSelectionValues: MutableMap<String, MutableSet<String>>,
+    enabled: Boolean,
+) {
+    val selectedValues = multiSelectionValues.getOrPut(question.id) { mutableSetOf() }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        question.choices.forEach { choice ->
+            val isSelected = selectedValues.contains(choice.code)
+            FilterChip(
+                selected = isSelected,
+                enabled = enabled,
+                onClick = {
+                    if (enabled) {
+                        if (selectedValues.contains(choice.code)) {
+                            selectedValues.remove(choice.code)
+                        } else {
+                            selectedValues.add(choice.code)
+                        }
+                        answerValues[question.id] = selectedValues.joinToString(", ")
+                    }
+                },
+                label = { Text(choice.label) },
+                leadingIcon = if (isSelected) {
+                    {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                        )
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+    }
+}
+
+private fun isQuestionEnabled(
+    question: Question,
+    answerValues: Map<String, String>,
+    multiSelectionValues: Map<String, Set<String>>,
+): Boolean {
+    if (question.dependsOn.isNullOrBlank()) {
+        return question.enabled
+    }
+
+    val dependencyValue = answerValues[question.dependsOn]
+    val dependencyMulti = multiSelectionValues[question.dependsOn]
+
+    val dependencyMatch = when {
+        !dependencyValue.isNullOrBlank() -> {
+            if (question.dependsValue.isNullOrBlank()) {
+                dependencyValue.isNotBlank()
+            } else {
+                dependencyValue == question.dependsValue
+            }
+        }
+
+        !dependencyMulti.isNullOrEmpty() -> {
+            if (question.dependsValue.isNullOrBlank()) {
+                dependencyMulti.isNotEmpty()
+            } else {
+                dependencyMulti.contains(question.dependsValue)
+            }
+        }
+
+        else -> false
+    }
+
+    return dependencyMatch
+}
+
+private fun queryDisplayName(context: android.content.Context, uri: Uri): String? {
+    return runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (nameIndex >= 0 && cursor.moveToFirst()) cursor.getString(nameIndex) else null
+            }
+    }.getOrNull()
 }

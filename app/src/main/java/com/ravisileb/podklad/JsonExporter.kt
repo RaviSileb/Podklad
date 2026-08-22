@@ -1,105 +1,92 @@
 package com.ravisileb.podklad
 
-import java.time.Instant
-import java.util.Locale
-import java.util.UUID
-
 object JsonExporter {
     fun export(form: FormDefinition): String {
-        val createdAt = Instant.now().toString()
-        val documentId = UUID.randomUUID().toString()
-        val chapterItems = form.chapters.ifEmpty {
-            form.questions.groupBy { it.chapter }.entries.sortedBy { it.key.lowercase(Locale.ROOT) }
-                .map { (chapterName, questions) ->
-                    FormChapter(
-                        id = chapterName.replace(Regex("[^A-Za-z0-9_]"), "_").lowercase(Locale.ROOT),
-                        title = chapterName,
-                        order = 1,
-                        questions = questions
-                    )
-                }
-        }
+        val chapters = form.questions
+            .map { it.chapter }
+            .filter { it.isNotBlank() }
+            .distinct()
 
-        val chapterJson = chapterItems.joinToString(",") { chapter ->
-            buildString {
-                append("{\"id\":\"")
-                append(escapeJson(chapter.id))
-                append("\",\"title\":\"")
-                append(escapeJson(chapter.title))
-                append("\",\"order\":")
-                append(chapter.order)
-                append(",\"items\":[")
-                append(chapter.questions.joinToString(",") { question ->
-                    buildString {
-                        append("{\"kind\":\"question\",\"id\":\"")
-                        append(escapeJson(question.id))
-                        append("\",\"type\":\"")
-                        append(escapeJson(question.type))
-                        append("\",\"label\":\"")
-                        append(escapeJson(question.label))
-                        append("\",\"required\":")
-                        append(if (question.required) "true" else "false")
-                        append(",\"status\":\"")
-                        append(escapeJson(question.status))
-                        append("\",\"order\":")
-                        append(question.order)
-                        if (question.value != null) {
-                            append(",\"value\":\"")
-                            append(escapeJson(question.value))
-                            append("\"")
-                        }
-                        if (question.options.isNotEmpty()) {
-                            append(",\"options\":[")
-                            append(question.options.joinToString(",") { option ->
-                                "{\"code\":\"${escapeJson(option.code)}\",\"label\":\"${escapeJson(option.label)}\"}"
-                            })
-                            append("]")
-                        }
-                        append("}")
-                    }
-                })
-                append("]}")
+        val builder = StringBuilder()
+        builder.append("{\n")
+        builder.append("  \"schema_version\": \"1.0\",\n")
+        builder.append("  \"title\": \"${escape(form.title)}\",\n")
+        builder.append("  \"chapters\": [${chapters.joinToString(", ") { "\"${escape(it)}\"" }}],\n")
+        builder.append("  \"questions\": [")
+
+        form.questions.forEachIndexed { index, question ->
+            if (index > 0) builder.append(",")
+            builder.append("{\n")
+            builder.append("    \"id\": \"${escape(question.id)}\",\n")
+            builder.append("    \"type\": \"${escape(question.type)}\",\n")
+            builder.append("    \"label\": \"${escape(question.label)}\",\n")
+            builder.append("    \"chapter\": \"${escape(question.chapter)}\",\n")
+            builder.append("    \"required\": ${question.required},\n")
+            val choicesJson = question.choices.joinToString(", ") {
+                "{\"code\": \"${escape(it.code)}\", \"label\": \"${escape(it.label)}\"}"
             }
+            builder.append("    \"choices\": [$choicesJson],\n")
+            builder.append("    \"enabled\": ${question.enabled},\n")
+            builder.append("    \"depends_on\": ${if (question.dependsOn == null) "null" else "\"${escape(question.dependsOn)}\""},\n")
+            builder.append("    \"depends_value\": ${if (question.dependsValue == null) "null" else "\"${escape(question.dependsValue)}\""}\n")
+            builder.append("  }")
         }
 
-        val total = form.questions.size
-        val answered = form.questions.count { it.status == "answered" }
-        val skipped = 0
-        val unanswered = 0
-        val notApplicable = 0
-        val completeness = if (total == 0) 1.0 else answered.toDouble() / total.toDouble()
-
-        return buildString {
-            append("{\n")
-            append("  \"schema_version\": \"1.0.0\",\n")
-            append("  \"document\": {\n")
-            append("    \"id\": \"$documentId\",\n")
-            append("    \"title\": \"${escapeJson(form.title)}\",\n")
-            append("    \"created_at\": \"$createdAt\",\n")
-            append("    \"generator\": {\"name\": \"CSV Form App\", \"version\": \"1.0.0\"},\n")
-            append("    \"input\": {\"series\": \"audit\", \"filename\": \"audit_v1_2.csv\", \"version\": \"1.2\", \"version_source\": \"filename\", \"sha256\": \"3b1f8a6d9c0e4b27a5d8f31c60e9b74a2d5c8f19e037a4b6c1d2e5f8a9b0c3d4\"},\n")
-            append("    \"output\": {\"run\": 1, \"version\": \"1.2-r1\"},\n")
-            append("    \"stats\": {\n")
-            append("      \"total\": $total,\n")
-            append("      \"answered\": $answered,\n")
-            append("      \"skipped\": $skipped,\n")
-            append("      \"unanswered\": $unanswered,\n")
-            append("      \"not_applicable\": $notApplicable,\n")
-            append("      \"completeness\": $completeness\n")
-            append("    }\n")
-            append("  },\n")
-            append("  \"chapters\": [$chapterJson],\n")
-            append("  \"unanswered_index\": []\n")
-            append("}\n")
-        }
+        builder.append("]\n")
+        builder.append("}\n")
+        return builder.toString()
     }
 
-    private fun escapeJson(value: String): String {
-        return value
+    fun exportFormAnswers(
+        form: FormDefinition,
+        selectedCsv: String,
+        answerValues: Map<String, String>,
+        multiSelectionValues: Map<String, Set<String>>,
+    ): String {
+        val answersJson = form.questions.associate { question ->
+            val rawValue = answerValues[question.id]
+            val selectedMulti = multiSelectionValues[question.id].orEmpty()
+            val value = when (question.type.lowercase()) {
+                "select_multi" -> {
+                    if (selectedMulti.isNotEmpty()) {
+                        question.choices.filter { it.code in selectedMulti }.map { it.code }
+                    } else {
+                        rawValue
+                            ?.split(",")
+                            ?.map { it.trim() }
+                            ?.filter { it.isNotEmpty() }
+                            ?: emptyList()
+                    }
+                }
+                else -> rawValue ?: ""
+            }
+            question.id to value
+        }
+
+        val builder = StringBuilder()
+        builder.append("{\n")
+        builder.append("  \"selected_csv\": \"${escape(selectedCsv)}\",\n")
+        builder.append("  \"title\": \"${escape(form.title)}\",\n")
+        builder.append("  \"answers\": {")
+
+        answersJson.entries.forEachIndexed { index, entry ->
+            if (index > 0) builder.append(",")
+            val value = entry.value
+            when (value) {
+                is String -> builder.append("\n    \"${escape(entry.key)}\": \"${escape(value)}\"")
+                is List<*> -> builder.append("\n    \"${escape(entry.key)}\": [${value.joinToString(", ") { "\"${escape(it.toString())}\"" }}]")
+                else -> builder.append("\n    \"${escape(entry.key)}\": \"${escape(value.toString())}\"")
+            }
+        }
+        builder.append("\n  }\n")
+        builder.append("}\n")
+        return builder.toString()
+    }
+
+    private fun escape(value: String): String =
+        value
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")
             .replace("\n", "\\n")
             .replace("\r", "\\r")
-            .replace("\t", "\\t")
-    }
 }

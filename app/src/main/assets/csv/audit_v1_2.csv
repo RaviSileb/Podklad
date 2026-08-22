@@ -1,0 +1,5 @@
+id,type,label,chapter,required,depends_on,depends_value,choices,enabled
+person,text,Jméno pracovníka,Osobní,1,,,,1
+shift,select_one,Směna,Osobní,1,,,,1
+equipment,select_multi,Zařízení,Technické,1,,,SNI=Snímač|TLAK=Tlak|VENT=Ventilace|ALARM=Alarm,1
+status,select_one,Stav,Technické,1,,,,1

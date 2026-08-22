@@ -1,7 +1,0 @@
-id,type,label,chapter,required,choices
-site,text,Název lokality,Lokalita,1,
- visit,date,Datum návštěvy,Lokalita,1,
- access,select_one,Typ přístupu,Lokalita,1,BADGE=Karta|CARD=Karta|NONE=Bez omezení
- device,select_one,Typ zařízení,Zařízení,1,SW=Switch|AP=Access Point|FW=Firewall
- quantity,number,Počet kusů,Zařízení,1,
- services,select_multi,Provozované služby,Zařízení,1,DNS=DNS|DHCP=DHCP|NTP=NTP|RADIUS=RADIUS|SYSLOG=Syslog
