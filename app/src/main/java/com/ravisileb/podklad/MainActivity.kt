@@ -551,6 +551,18 @@ private fun DateField(
     }
 }
 
+// select_one/select_multi bez choices vypadá jako nenačtená/rozbitá otázka (jen label + hvězdička,
+// prázdná mřížka bez dlaždic). Sloupec choices v CSV je pro tento typ prázdný - to je chyba dat,
+// ne renderu, ale bez tohoto varování je od chyby importu/renderu k nerozeznání.
+@Composable
+private fun EmptyChoicesWarning() {
+    Text(
+        text = "Otázka nemá v CSV definované žádné možnosti (prázdný sloupec choices).",
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SelectOneField(
@@ -558,6 +570,11 @@ private fun SelectOneField(
     answerValues: MutableMap<String, String>,
     enabled: Boolean,
 ) {
+    if (question.choices.isEmpty()) {
+        EmptyChoicesWarning()
+        return
+    }
+
     val selectedValue = answerValues[question.id].orEmpty()
 
     FlowRow(
@@ -594,6 +611,11 @@ private fun MultiSelectField(
     multiSelectionValues: MutableMap<String, MutableSet<String>>,
     enabled: Boolean,
 ) {
+    if (question.choices.isEmpty()) {
+        EmptyChoicesWarning()
+        return
+    }
+
     val selectedValues = multiSelectionValues.getOrPut(question.id) { mutableSetOf() }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         question.choices.forEach { choice ->

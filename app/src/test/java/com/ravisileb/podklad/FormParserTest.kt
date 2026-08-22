@@ -225,4 +225,27 @@ class FormParserTest {
             assertTrue(form.questions.isNotEmpty(), "CSV ${file.name} should generate at least one question")
         }
     }
+
+    @Test
+    fun bundledDefaultCsvFiles_haveChoicesForEverySelectQuestion() {
+        // select_one/select_multi with an empty choices column renders as a bare label with no
+        // tiles - indistinguishable from a rendering bug. Two rounds of "why is this question
+        // blank" turned out to both be this, in different sample files - guard against a third.
+        val directory = File("src/main/assets/csv")
+        val csvFiles = directory.listFiles()
+            ?.filter { it.isFile && it.name.lowercase().endsWith(".csv") }
+            ?: emptyList()
+
+        csvFiles.forEach { file ->
+            val form = FormParser.parse(file.readText(Charsets.UTF_8))
+            form.questions
+                .filter { it.type.lowercase() in setOf("select_one", "select_multi") }
+                .forEach { question ->
+                    assertTrue(
+                        question.choices.isNotEmpty(),
+                        "${file.name}: '${question.id}' (${question.type}) has no choices",
+                    )
+                }
+        }
+    }
 }
